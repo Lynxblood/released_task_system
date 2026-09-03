@@ -75,6 +75,7 @@ $stmt = $conn->prepare(
        AND task_date >= ?
        AND task_date < DATE_ADD(?, INTERVAL 1 DAY)
        AND is_deleted = 0
+    AND DAYOFWEEK(task_date) NOT IN (1, 7)
      ORDER BY work_date"
 );
 $stmt->bind_param("iss", $_SESSION['id'], $startDate, $endDate);
@@ -632,11 +633,11 @@ $estimatedSalary = ($daySalary / 8) * $totalWorkHours;
     }
 
     function generateReport() {
-        const month = document.getElementById('payrollMonth').value;
-        const year = document.getElementById('payrollYear').value;
+        const month = document.getElementById('navMonth').value;
+        const year = document.getElementById('navYear').value;
 
         window.location.href =
-            `src/handlers/generate_report.php?month=${month}&year=${year}`;
+            `src/handlers/generate_report.php?month=${encodeURIComponent(month)}&year=${encodeURIComponent(year)}`;
     }
 </script>
 
