@@ -5,7 +5,7 @@ date_default_timezone_set('Asia/Manila');
 define('DB_SERVER', 'localhost');
 define('DB_USERNAME', 'root'); 
 define('DB_PASSWORD', ''); // <-- CHANGE THIS
-define('DB_NAME', 'task_system');
+define('DB_NAME', 'task_manager');
 
 // CHANGE THIS VALUE TO true OR false
 $maintenance_mode = false; 

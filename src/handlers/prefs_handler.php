@@ -19,6 +19,7 @@ if ($action === 'save_prefs') {
     $dep_head = $_POST['dep_head'];
     $designation = $_POST['designation'];
     $doc_owner = $_POST['doc_owner_name'];
+    $day_salary = $_POST['day_salary'];
     $owner_desig = $_POST['owner_desig'];
     $department = $_POST['department'];
 
@@ -31,16 +32,16 @@ if ($action === 'save_prefs') {
     if ($exists) {
         // UPDATE
         $sql = "UPDATE user_preferences SET 
-                dep_head=?, designation=?, doc_owner_name=?, owner_desig=?, department=?, updated_at=NOW() 
+                dep_head=?, designation=?, doc_owner_name=?, day_salary=?, owner_desig=?, department=?, updated_at=NOW() 
                 WHERE user_id=?";
         $stmt = $conn->prepare($sql);
-        $stmt->bind_param("sssssi", $dep_head, $designation, $doc_owner, $owner_desig, $department, $user_id);
+        $stmt->bind_param("sssissi", $dep_head, $designation, $doc_owner, $day_salary, $owner_desig, $department, $user_id);
     } else {
         // INSERT
-        $sql = "INSERT INTO user_preferences (user_id, dep_head, designation, doc_owner_name, owner_desig, department) 
-                VALUES (?, ?, ?, ?, ?, ?)";
+        $sql = "INSERT INTO user_preferences (user_id, dep_head, designation, doc_owner_name, day_salary, owner_desig, department) 
+                VALUES (?, ?, ?, ?, ?, ?, ?)";
         $stmt = $conn->prepare($sql);
-        $stmt->bind_param("isssss", $user_id, $dep_head, $designation, $doc_owner, $owner_desig, $department);
+        $stmt->bind_param("isssiss", $user_id, $dep_head, $designation, $doc_owner, $day_salary, $owner_desig, $department);
     }
 
     if ($stmt->execute()) {

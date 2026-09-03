@@ -221,11 +221,21 @@ function formatDateTime(rawDate) {
     }
 }
 
-const { 
-    startOfMonth, endOfMonth, startOfWeek, endOfWeek, 
-    eachDayOfInterval, format, isSameMonth, isSameDay, 
-    addMonths, subMonths, parseISO 
+
+const {
+    format,
+    startOfMonth,
+    endOfMonth,
+    startOfWeek,
+    endOfWeek,
+    eachDayOfInterval,
+    isSameMonth,
+    isSameDay,
+    addMonths,
+    subMonths,
+    parseISO
 } = dateFns;
+
 
 let currentCalendarDate = new Date();
 let allTasks = []; // We will store tasks here to check against dates
@@ -427,17 +437,78 @@ $(document).ready(function() {
         $('#task_id').val('');
         $('#taskModalLabel').text('Add Task');
         $('#taskForm input[name="action"]').val('create');
+        resetTaskDescriptions();
         $('#task_date').val(dateFns.format(new Date(), 'yyyy-MM-dd'));
+    });
+
+    function resetTaskDescriptions(description = '') {
+        $('#taskDescriptions').html(createDescriptionRow(description));
+        updateDescriptionRemoveButtons();
+    }
+
+    function createDescriptionRow(description = '') {
+        return `<div class="input-group mb-2 task-description-row">
+            <input type="hidden" name="task_ids[]" class="task-id">
+            <textarea name="task_descriptions[]" class="form-control task-description" rows="2" required></textarea>
+            <button type="button" class="btn btn-outline-danger remove-description" aria-label="Remove description" title="Remove description">
+                <i class="fas fa-trash"></i>
+            </button>
+        </div>`.replace('</textarea>', `${$('<div>').text(description).html()}</textarea>`);
+    }
+
+    function updateDescriptionRemoveButtons() {
+        const rows = $('#taskDescriptions .task-description-row');
+        rows.find('.remove-description').prop('disabled', rows.length === 1);
+    }
+
+    $('#addDescriptionBtn').on('click', function() {
+        $('#taskDescriptions').append(createDescriptionRow());
+        updateDescriptionRemoveButtons();
+        $('#taskDescriptions .task-description').last().trigger('focus');
+    });
+
+    $('#taskDescriptions').on('click', '.remove-description', function() {
+        $(this).closest('.task-description-row').remove();
+        updateDescriptionRemoveButtons();
     });
 
     $('#taskTable tbody').on('click', '.edit', function() {
         const data = taskTable.row($(this).parents('tr')).data();
         $('#task_id').val(data.id);
         $('#task_date').val(data.task_date);
-        $('#task_description').val(data.task_description);
+        $('#taskForm input[name="original_task_date"]').remove();
+        $('<input>', {
+            type: 'hidden',
+            name: 'original_task_date',
+            value: data.task_date
+        }).appendTo('#taskForm');
         $('#taskModalLabel').text('Edit Task (ID: ' + data.id + ')');
         $('#taskForm input[name="action"]').val('update');
         taskModal.show();
+
+        $.ajax({
+            url: 'src/handlers/tasks_ajax.php',
+            type: 'POST',
+            data: { action: 'read_by_date', task_date: data.task_date },
+            dataType: 'json',
+            success: function(response) {
+                if (response.status !== 'success' || !response.data.length) {
+                    resetTaskDescriptions(data.task_description);
+                    return;
+                }
+
+                $('#taskDescriptions').empty();
+                response.data.forEach(function(task) {
+                    $('#taskDescriptions').append(createDescriptionRow(task.task_description));
+                    $('#taskDescriptions .task-id').last().val(task.id);
+                });
+                updateDescriptionRemoveButtons();
+            },
+            error: function() {
+                resetTaskDescriptions(data.task_description);
+                alertify.error('Unable to load the other tasks for this date.');
+            }
+        });
     });
 
     $('#taskForm').on('submit', function(e) {
@@ -627,6 +698,7 @@ $(document).ready(function() {
                 $('[name="dep_head"]').val(d.dep_head);
                 $('[name="designation"]').val(d.designation);
                 $('[name="doc_owner_name"]').val(d.doc_owner_name);
+                $('[name="day_salary"]').val(d.day_salary);
                 $('[name="owner_desig"]').val(d.owner_desig);
                 $('[name="department"]').val(d.department);
             }

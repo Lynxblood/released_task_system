@@ -1,5 +1,6 @@
 <?php
     require_once 'src/handlers/guard.php';
+    require_once 'src/config/database.php';
     requireLogin();
 
 ?>
@@ -23,6 +24,122 @@
         .dataTables_wrapper .dataTables_filter input { border-radius: 5px; border: 1px solid #ccc; padding: 5px; }
     </style>
 </head>
+<?php
+$daySalary = 0.0;
+$totalWorkDays = 0;
+$totalWorkHours = 0;
+
+$month = filter_input(INPUT_GET, 'month', FILTER_VALIDATE_INT) ?: (int) date('m');
+$year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT) ?: (int) date('Y');
+
+$month = max(1, min(12, $month));
+$year = max(2000, min(2100, $year));
+
+$payrollPeriod = $_GET['period'] ?? 'first';
+$payrollPeriod = in_array($payrollPeriod, ['first', 'second'], true)
+    ? $payrollPeriod
+    : 'first';
+
+$calendarDate = new DateTime(sprintf('%04d-%02d-01', $year, $month));
+
+if ($payrollPeriod === 'first') {
+    $startDate = sprintf('%04d-%02d-01', $year, $month);
+    $endDate = sprintf('%04d-%02d-15', $year, $month);
+    $periodLabel = '1st - 15th';
+} else {
+    $startDate = sprintf('%04d-%02d-16', $year, $month);
+    $endDate = $calendarDate->format('Y-m-t');
+    $periodLabel = '16th - ' . $calendarDate->format('t');
+}
+
+/* Get the user's daily salary */
+$stmt = $conn->prepare(
+    "SELECT day_salary
+     FROM user_preferences
+     WHERE user_id = ?"
+);
+$stmt->bind_param("i", $_SESSION['id']);
+$stmt->execute();
+
+$result = $stmt->get_result();
+
+if ($row = $result->fetch_assoc()) {
+    $daySalary = (float) $row['day_salary'];
+}
+
+/* Get unique accomplished-task dates only within the selected period */
+$stmt = $conn->prepare(
+    "SELECT DISTINCT DATE(task_date) AS work_date
+     FROM task_accomplished
+     WHERE user_id = ?
+       AND task_date >= ?
+       AND task_date < DATE_ADD(?, INTERVAL 1 DAY)
+       AND is_deleted = 0
+     ORDER BY work_date"
+);
+$stmt->bind_param("iss", $_SESSION['id'], $startDate, $endDate);
+$stmt->execute();
+
+$result = $stmt->get_result();
+$workDays = [];
+
+while ($row = $result->fetch_assoc()) {
+    $workDays[] = $row['work_date'];
+}
+
+$totalWorkDays = count($workDays);
+
+/*
+ * Group work dates by week.
+ * The whole week's hours depend on whether that week's Friday is a holiday.
+ */
+$weeks = [];
+
+foreach ($workDays as $workDate) {
+    $date = new DateTime($workDate);
+    $monday = clone $date;
+    $monday->modify('-' . ((int) $date->format('N') - 1) . ' days');
+
+    $weekKey = $monday->format('Y-m-d');
+    $fridayDate = clone $monday;
+    $fridayDate->modify('+4 days');
+
+    if (!isset($weeks[$weekKey])) {
+        $weeks[$weekKey] = [
+            'work_days' => 0,
+            'friday' => $fridayDate->format('Y-m-d'),
+        ];
+    }
+
+    $weeks[$weekKey]['work_days']++;
+}
+
+/* Calculate total working hours */
+$holidayStmt = $conn->prepare(
+    "SELECT COUNT(*) AS holiday_count
+     FROM calendar_events
+     WHERE DATE(event_date) = ?
+       AND event_type = 'holiday'"
+);
+
+foreach ($weeks as $week) {
+    $holidayStmt->bind_param("s", $week['friday']);
+    $holidayStmt->execute();
+
+    $holidayResult = $holidayStmt->get_result();
+    $holidayRow = $holidayResult->fetch_assoc();
+
+    $friHoliday = ((int) ($holidayRow['holiday_count'] ?? 0)) > 0;
+
+    // Friday holiday: 8 hours; otherwise: 10 hours
+    $workingHoursPerDay = $friHoliday ? 8 : 10;
+
+    $totalWorkHours += $week['work_days'] * $workingHoursPerDay;
+}
+
+/* Salary is based only on tasks in the selected payroll period */
+$estimatedSalary = ($daySalary / 8) * $totalWorkHours;
+?>
 <style>
     /* Calendar Styles */
 .calendar-card {
@@ -125,23 +242,29 @@
                                 id="loadPrefsBtn">
                             <i class="fas fa-cog me-2"></i> Preferences
                         </button>
+                        <!-- OPTION TO EXPORTING STRICTLY DO NOT MADE CHANGES HERE -->
+                        <?php $currentMonth = sprintf('%02d', $month); ?>
 
-                        <select id="month" class="form-select mb-2">
-                            <option value="01">January</option>
-                            <option value="02">February</option>
-                            <option value="03">March</option>
-                            <option value="04">April</option>
-                            <option value="05">May</option>
-                            <option value="06">June</option>
-                            <option value="07">July</option>
-                            <option value="08">August</option>
-                            <option value="09">September</option>
-                            <option value="10">October</option>
-                            <option value="11">November</option>
-                            <option value="12">December</option>
+                        <select id="navMonth" class="form-select mb-2">
+                            <option value="01" <?= $currentMonth == '01' ? 'selected' : '' ?>>January</option>
+                            <option value="02" <?= $currentMonth == '02' ? 'selected' : '' ?>>February</option>
+                            <option value="03" <?= $currentMonth == '03' ? 'selected' : '' ?>>March</option>
+                            <option value="04" <?= $currentMonth == '04' ? 'selected' : '' ?>>April</option>
+                            <option value="05" <?= $currentMonth == '05' ? 'selected' : '' ?>>May</option>
+                            <option value="06" <?= $currentMonth == '06' ? 'selected' : '' ?>>June</option>
+                            <option value="07" <?= $currentMonth == '07' ? 'selected' : '' ?>>July</option>
+                            <option value="08" <?= $currentMonth == '08' ? 'selected' : '' ?>>August</option>
+                            <option value="09" <?= $currentMonth == '09' ? 'selected' : '' ?>>September</option>
+                            <option value="10" <?= $currentMonth == '10' ? 'selected' : '' ?>>October</option>
+                            <option value="11" <?= $currentMonth == '11' ? 'selected' : '' ?>>November</option>
+                            <option value="12" <?= $currentMonth == '12' ? 'selected' : '' ?>>December</option>
                         </select>
 
-                        <select id="year" class="form-select mb-2"></select>
+                        <select id="navYear" class="form-select mb-2">
+                            <?php for ($y = date('Y') - 5; $y <= date('Y') + 5; $y++): ?>
+                                <option value="<?= $y ?>" <?= $year === $y ? 'selected' : '' ?>><?= $y ?></option>
+                            <?php endfor; ?>
+                        </select>
 
                         <button class="btn btn-success btn-sm w-100" onclick="generateReport()">
                             <i class="fas fa-file-word me-2"></i> Generate Report
@@ -174,6 +297,110 @@
 
         </div>
     </div>
+    <div class="row mb-4 g-3">
+
+    <div class="col-md-8">
+        <div class="card shadow-sm payroll-card h-100">
+            <div class="card-body d-flex flex-column justify-content-between">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                    <div>
+                        <h6 class="text-muted mb-1">Estimated Salary</h6>
+                        <h2 class="mb-1 text-success fw-bold">
+                            ₱<?= number_format($estimatedSalary, 2) ?>
+                        </h2>
+                        <small class="text-muted">
+                            <?= htmlspecialchars($periodLabel) ?>,
+                            <?= $calendarDate->format('F Y') ?>
+                        </small>
+                    </div>
+
+                    <div class="text-success" style="font-size: 2.8rem; opacity: 0.25;">
+                        <i class="fas fa-money-bill-wave"></i>
+                    </div>
+                </div>
+                    
+                <div>
+                    <hr>
+
+                    <div class="row text-center">
+                        <div class="col-4">
+                            <small class="text-muted d-block">Day Salary</small>
+                            <strong>₱<?= number_format($daySalary, 2) ?></strong>
+                        </div>
+
+                        <div class="col-4">
+                            <small class="text-muted d-block">Work Days</small>
+                            <strong><?= $totalWorkDays ?></strong>
+                        </div>
+
+                        <div class="col-4">
+                            <small class="text-muted d-block">Work Hours</small>
+                            <strong><?= $totalWorkHours ?> hrs</strong>
+                        </div>
+                    </div>
+
+                    <small class="text-muted d-block mt-3">
+                        <i class="fas fa-info-circle me-1"></i>
+                        Salary is based on accomplished tasks.
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card shadow-sm payroll-card h-100">
+            <div class="card-body">
+                <h6 class="text-muted mb-3">Payroll Period</h6>
+
+                <form method="get" class="row g-2 mb-3" id="payrollFilterForm">
+                    <div class="col-6">
+                        <label for="payrollMonth" class="form-label small">Month</label>
+                        <select name="month" id="payrollMonth" class="form-select">
+                            <?php for ($m = 1; $m <= 12; $m++): ?>
+                                <option value="<?= $m ?>" <?= $month === $m ? 'selected' : '' ?>>
+                                    <?= date('F', mktime(0, 0, 0, $m, 1)) ?>
+                                </option>
+                            <?php endfor; ?>
+                        </select>
+                    </div>
+
+                    <div class="col-6">
+                        <label for="payrollYear" class="form-label small">Year</label>
+                        <select name="year" id="payrollYear" class="form-select">
+                            <?php for ($y = date('Y') - 5; $y <= date('Y') + 5; $y++): ?>
+                                <option value="<?= $y ?>" <?= $year === $y ? 'selected' : '' ?>>
+                                    <?= $y ?>
+                                </option>
+                            <?php endfor; ?>
+                        </select>
+                    </div>
+
+                    <input type="hidden" name="period" value="<?= htmlspecialchars($payrollPeriod) ?>">
+
+                    <div class="col-12">
+                        <button type="button" class="btn btn-primary w-100" onclick="applyPayrollFilter()">
+                            Apply Filter
+                        </button>
+                    </div>
+                </form>
+
+                <div class="d-grid gap-2">
+                    <a href="?month=<?= $month ?>&year=<?= $year ?>&period=first"
+                       class="btn btn-<?= $payrollPeriod === 'first' ? 'primary' : 'outline-primary' ?>">
+                        1st - 15th
+                    </a>
+
+                    <a href="?month=<?= $month ?>&year=<?= $year ?>&period=second"
+                       class="btn btn-<?= $payrollPeriod === 'second' ? 'primary' : 'outline-primary' ?>">
+                        16th - <?= date('t', strtotime("$year-$month-01")) ?>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
     <!-- Tasks Calendar -->
      <div class="row mb-4">
         <div class="col-md-12">
@@ -306,6 +533,10 @@
                         <input type="text" name="doc_owner_name" class="form-control" required>
                     </div>
                     <div class="mb-2">
+                        <label class="form-label">Your salary (per day)</label>
+                        <input type="number" name="day_salary" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
                         <label class="form-label">Owner Designation</label>
                         <input type="text" name="owner_desig" class="form-control" required>
                     </div>
@@ -338,8 +569,20 @@
                         <input type="date" name="task_date" id="task_date" class="form-control" required>
                     </div>
                     <div class="mb-3">
-                        <label for="task_description" class="form-label">Description</label>
-                        <textarea name="task_description" id="task_description" class="form-control" rows="3"></textarea>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <label class="form-label mb-0">Descriptions</label>
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="addDescriptionBtn">
+                                <i class="fas fa-plus me-1"></i> Add description
+                            </button>
+                        </div>
+                        <div id="taskDescriptions">
+                            <div class="input-group mb-2 task-description-row">
+                                <textarea name="task_descriptions[]" class="form-control task-description" rows="2" required></textarea>
+                                <button type="button" class="btn btn-outline-danger remove-description" aria-label="Remove description" title="Remove description">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -360,25 +603,37 @@
 <script src="https://cdn.jsdelivr.net/npm/date-fns@4.1.0/cdn.min.js"></script>
 <script src="public/assets/js/crud.js"></script>
 <script>
-    const yearSelect = document.getElementById('year');
-    const currentYear = new Date().getFullYear();
+    const selectedMonth = Number(<?= (int) $month ?>);
+    const selectedYear = Number(<?= (int) $year ?>);
+    currentCalendarDate = new Date(selectedYear, selectedMonth - 1, 1);
 
-    // past, present, future
-    for (let y = currentYear - 2; y <= currentYear; y++) {
-        const option = document.createElement('option');
-        option.value = y;
-        option.textContent = y;
+    function syncPayrollControls(date) {
+        const month = Number(format(date, 'M'));
+        const year = Number(format(date, 'yyyy'));
 
-        if (y === currentYear) {
-            option.selected = true; // default to current year
-        }
+        const payrollMonth = document.getElementById('payrollMonth');
+        const payrollYear = document.getElementById('payrollYear');
+        const navMonth = document.getElementById('navMonth');
+        const navYear = document.getElementById('navYear');
 
-        yearSelect.appendChild(option);
+        if (payrollMonth) payrollMonth.value = String(month).padStart(2, '0');
+        if (payrollYear) payrollYear.value = String(year);
+        if (navMonth) navMonth.value = String(month).padStart(2, '0');
+        if (navYear) navYear.value = String(year);
+    }
+
+    function applyPayrollFilter() {
+        const month = document.getElementById('payrollMonth').value;
+        const year = document.getElementById('payrollYear').value;
+        const period = document.querySelector('input[name="period"]').value;
+
+        window.location.href =
+            `index.php?month=${encodeURIComponent(month)}&year=${encodeURIComponent(year)}&period=${encodeURIComponent(period)}`;
     }
 
     function generateReport() {
-        const month = document.getElementById('month').value;
-        const year = document.getElementById('year').value;
+        const month = document.getElementById('payrollMonth').value;
+        const year = document.getElementById('payrollYear').value;
 
         window.location.href =
             `src/handlers/generate_report.php?month=${month}&year=${year}`;
